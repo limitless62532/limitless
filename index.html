@@ -826,6 +826,14 @@ html.obsidian .card h3::before{content:"";width:4px;height:15px;border-radius:3p
 html.obsidian table.t td.r.pos,html.obsidian table.t .pos{color:var(--n-pos)}
 html.obsidian .cx .big,html.obsidian .lotres b{text-shadow:0 0 18px color-mix(in srgb,var(--accent) 45%,transparent)}
 html.obsidian textarea,html.obsidian input[type=text],html.obsidian input[type=number]{background:var(--card2);color:var(--text);border:1px solid var(--line2);border-radius:10px}
+.gvlist{display:grid;gap:2px}
+.gvrow{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:12px;border:1px solid transparent}
+.gvrow>span{flex:1;cursor:pointer}
+.gvrow.on{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.gvstyles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.gvst{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border-radius:14px;border:1px solid var(--line2);background:var(--card2);color:var(--text);font:inherit;cursor:pointer}
+.gvst span{font-size:12px;color:var(--muted)}
+.gvst.on{border-color:var(--accent);box-shadow:0 0 14px color-mix(in srgb,var(--accent) 35%,transparent)}
 </style>
 </head>
 <body>
@@ -2168,7 +2176,7 @@ function renderTools() {
   if (NATIVE) h += voiceCard();
   h += aiCard();
   h += pinCard();
-  h += voicePickCard();
+  h += gvCard() + voicePickCard();
   h += lookCard();
   h += widgetCard();
   return h;
@@ -3173,7 +3181,75 @@ function summaryText() {
   }
   return parts.join(' ').replace(/R\b/g, ' R').replace(/−/g, 'minus ');
 }
+/* ---------------------------------------------- natural voice (Gemini) with phone-voice backup */
+var GV_VOICES = [['Despina', 'Smooth', 'female'], ['Sulafat', 'Warm', 'female'], ['Vindemiatrix', 'Gentle', 'female'], ['Achernar', 'Soft', 'female'], ['Aoede', 'Breezy', 'female'],
+  ['Kore', 'Firm', 'female'], ['Leda', 'Youthful', 'female'], ['Charon', 'Informative', 'male'], ['Puck', 'Upbeat', 'male'], ['Fenrir', 'Excitable', 'male']];
+var GV_STYLES = [['assistant', 'AI assistant', 'Calm, quick-witted, soft Irish lilt'], ['coach', 'Chill coach', 'Relaxed and encouraging'], ['pro', 'Pro trader', 'Short, even, to the point'], ['plain', 'Plain', 'Just reads it']];
+var GV = { audio: null, cache: {}, keys: [], busy: false };
+function gvOn() { return aiOn() && (LOOK.vEngine || 'gemini') === 'gemini' && !OFFLINE && navigator.onLine !== false; }
+function gvWav(b64, rate) {
+  var bin = atob(b64), n = bin.length, buf = new ArrayBuffer(44 + n), v = new DataView(buf), u8 = new Uint8Array(buf);
+  function w(o, s) { for (var i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); }
+  w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n, true);
+  for (var i = 0; i < n; i++) u8[44 + i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+function toast(text) { var t = document.getElementById('toast'); if (!t) return; t.textContent = text; t.className = 'on'; clearTimeout(t._h); t._h = setTimeout(function () { t.className = ''; }, 3200); }
+function gvStop() { GV.busy = false; if (GV.audio) { try { GV.audio.pause(); } catch (x) {} GV.audio = null; } }
+/** Speak with the chosen Gemini voice. Calls fail() so the caller can use the phone's voice instead. */
+function gvSay(text, onend, fail, voice) {
+  voice = voice || LOOK.gVoice || 'Despina';
+  var style = LOOK.gStyle || 'assistant', k = voice + '|' + style + '|' + text;
+  gvStop(); GV.busy = true;
+  var go = function (url) {
+    if (!GV.busy) return;
+    var a = new Audio(url); GV.audio = a; a.playbackRate = Math.max(0.8, Math.min(1.3, LOOK.rate || 1));
+    a.onended = function () { if (GV.audio === a) GV.audio = null; GV.busy = false; if (onend) onend(); };
+    a.onerror = function () { GV.busy = false; fail(); };
+    a.play().catch(function () { GV.busy = false; fail(); });
+  };
+  if (GV.cache[k]) return go(GV.cache[k]);
+  api('tts', { text: text, voice: voice, style: style }).then(function (d) {
+    var url = gvWav(d.audio, d.rate || 24000);
+    GV.cache[k] = url; GV.keys.push(k);
+    if (GV.keys.length > 24) { var old = GV.keys.shift(); try { URL.revokeObjectURL(GV.cache[old]); } catch (x) {} delete GV.cache[old]; }
+    go(url);
+  }).catch(function (e) {
+    GV.busy = false;
+    if (e && e.code === 'ttslimit' && !gvSay._told) { gvSay._told = 1; toast('Free natural-voice limit reached for now. Using the phone voice.'); }
+    fail();
+  });
+}
+function setVoiceEngine(v) { LOOK.vEngine = v; saveLook(); var y = window.scrollY; renderNow(); window.scrollTo(0, y); }
+function pickGVoice(n) { LOOK.gVoice = n; saveLook(); buzz('tap'); var y = window.scrollY; renderNow(); window.scrollTo(0, y); previewGVoice(n); }
+function pickGStyle(s) { LOOK.gStyle = s; saveLook(); buzz('tap'); var y = window.scrollY; renderNow(); window.scrollTo(0, y); previewGVoice(null); }
+function previewGVoice(n) {
+  var t = 'Hi ' + String(DATA.certName || 'Hashim').split(' ')[0] + '. You\'re up sixty-eight dollars across two accounts, and London opens in forty minutes.';
+  gvSay(t, null, function () { previewVoice(null); }, n || null);
+}
+function gvCard() {
+  var eng = LOOK.vEngine || 'gemini', cur = LOOK.gVoice || 'Despina', st = LOOK.gStyle || 'assistant';
+  var h = '<div class="card" id="gvcard"><h3>Natural voice</h3>' +
+    '<div class="seg" style="margin:4px 0 10px"><button class="' + (eng === 'gemini' ? 'on' : '') + '" onclick="setVoiceEngine(\'gemini\')">Gemini voice</button>' +
+    '<button class="' + (eng === 'phone' ? 'on' : '') + '" onclick="setVoiceEngine(\'phone\')">Phone voice</button></div>';
+  if (eng !== 'gemini') return h + '<div class="small muted">Using the phone\'s own voice. Pick it below.</div></div>';
+  if (!aiOn()) h += '<div class="note">Add your free Gemini key in <b>Ask anything with AI</b> (above) to turn this on. Until then the phone voice is used.</div>';
+  h += '<div class="small muted" style="margin-bottom:6px">Voice. Tap ▶ to hear it, tap the name to use it.</div><div class="gvlist">' + GV_VOICES.map(function (v) {
+    var on = v[0] === cur;
+    return '<div class="gvrow' + (on ? ' on' : '') + '"><span onclick="pickGVoice(\'' + v[0] + '\')">' + (on ? '✓ ' : '') + '<b>' + v[0] + '</b> <span class="muted small">' + v[1] + ' · ' + v[2] + '</span></span>' +
+      '<button class="btn" onclick="previewGVoice(\'' + v[0] + '\')" aria-label="Hear ' + v[0] + '">▶</button></div>';
+  }).join('') + '</div>';
+  h += '<div class="small muted" style="margin:12px 0 6px">How it talks</div><div class="gvstyles">' + GV_STYLES.map(function (s) {
+    return '<button class="gvst' + (s[0] === st ? ' on' : '') + '" onclick="pickGStyle(\'' + s[0] + '\')"><b>' + s[1] + '</b><span>' + s[2] + '</span></button>';
+  }).join('') + '</div>';
+  return h + '<div class="note">Needs internet and takes a second or two to start. If you\'re offline or the free limit runs out, the phone voice takes over by itself.</div></div>';
+}
 function speakText(text, onend) {
+  if (gvOn() && !speakText._phone) {
+    var said = String(text).replace(/\b(\d+)d\b/g, '$1 days').replace(/\b(\d+)h\b/g, '$1 hours').replace(/\b(\d+)m\b/g, '$1 minutes').replace(/(\d)R\b/g, '$1 R').replace(/\u2212/g, 'minus ');
+    return gvSay(said, onend, function () { if (!SPEAKING && onend === speakSummary._end) return; speakText._phone = 1; try { speakText(text, onend); } finally { speakText._phone = 0; } });
+  }
   if (NATIVE) { text = String(text).replace(/\b(\d+)d\b/g, '$1 days').replace(/\b(\d+)h\b/g, '$1 hours').replace(/\b(\d+)m\b/g, '$1 minutes').replace(/(\d)R\b/g, '$1 R').replace(/\u2212/g, 'minus ');
     NATIVE.speak(text); if (onend) setTimeout(onend, 1500 + text.length * 65); return; }
   var S = window.speechSynthesis; if (!S) return;
@@ -3188,11 +3264,12 @@ function speakText(text, onend) {
 }
 function speakSummary() {
   if (NATIVE) {
-    if (SPEAKING) { NATIVE.stopSpeaking(); SPEAKING = false; return render(); }
+    if (SPEAKING) { gvStop(); NATIVE.stopSpeaking(); SPEAKING = false; return render(); }
     SPEAKING = true; buzz('tap'); speakText(summaryText(), function () { SPEAKING = false; if (STATE.tab === 'dash') render(); }); return render();
   }
   var S = window.speechSynthesis;
-  if (SPEAKING) { S.cancel(); SPEAKING = false; return render(); }
+  if (SPEAKING) { gvStop(); if (S) S.cancel(); SPEAKING = false; return render(); }
+  if (gvOn()) { SPEAKING = true; buzz('tap'); speakSummary._end = function () { SPEAKING = false; if (STATE.tab === 'dash') render(); }; speakText(summaryText(), speakSummary._end); return render(); }
   var u = new SpeechSynthesisUtterance(summaryText()), vs = S.getVoices();
   var v = vs.filter(function (x) { return x.name === LOOK.voice; })[0] || vs.filter(function (x) { return /en-AU/i.test(x.lang); })[0] || vs.filter(function (x) { return /^en/i.test(x.lang); })[0];
   if (v) u.voice = v;
@@ -3488,7 +3565,7 @@ function openAsk() {
   document.getElementById('askstate').textContent = can ? 'Tap the mic and ask, e.g. "What\'s my P&L today?"' : 'Type your question below.';
   if (can) askListen();
 }
-function closeAsk() { if (NATIVE && NATIVE.stopListen) NATIVE.stopListen(); if (REC) try { REC.abort(); } catch (x) {} REC = null; if (window.speechSynthesis) speechSynthesis.cancel(); document.getElementById('askorb').className = ''; hideSheet('asksheet'); }
+function closeAsk() { if (NATIVE && NATIVE.stopListen) NATIVE.stopListen(); if (REC) try { REC.abort(); } catch (x) {} REC = null; gvStop(); if (window.speechSynthesis) speechSynthesis.cancel(); document.getElementById('askorb').className = ''; hideSheet('asksheet'); }
 function askListen() {
   if (NATIVE) {
     if (window.speechSynthesis) try { speechSynthesis.cancel(); } catch (x) {}
