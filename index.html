@@ -1327,6 +1327,7 @@ function model(a) {
   if (L && dPct != null && equity != null) {
     var ref;
     if ((a['Daily loss basis'] || '') === 'Highest equity today') ref = Math.max(num(L['Day high equity']) || 0, num(L['SOD balance']) || 0);
+    else if ((a['Daily loss basis'] || '') === 'Start-of-day equity (00:00 UTC)') ref = num(L['UTC SOD equity']) || num(L['SOD balance']) || balance;
     else ref = num(L['Prev EOD']) || num(L['SOD balance']) || balance;
     m.dailyFloor = ref * (1 - dPct / 100);
     m.dailyRoom = equity - m.dailyFloor;
@@ -1338,6 +1339,7 @@ function model(a) {
     m.hwm = hwm;
     m.ddFloor = Math.min(hwm - ddPct / 100 * size, size);
     if (String(a['DD type'] || '').toLowerCase() === 'static') m.ddFloor = size - ddPct / 100 * size;
+    else if (/no lock/i.test(String(a['DD type'] || ''))) m.ddFloor = hwm - ddPct / 100 * size;   // keeps trailing above the start balance
     m.ddLocked = m.ddFloor >= size;
     m.ddRoom = equity - m.ddFloor;
     m.ddMax = ddPct / 100 * size;
