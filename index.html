@@ -1439,7 +1439,7 @@ function weekendClosures(now) {
   var p = wallParts(new Date(now), 'America/New_York'), out = [];
   for (var k = -2; k <= 2; k++) {
     var f = ymdAdd(p.y, p.m, p.d, (5 - p.wd) + 7 * k), s = ymdAdd(f[0], f[1], f[2], 2);
-    out.push([zoned(f[0], f[1], f[2], 17, 0, 'America/New_York'), zoned(s[0], s[1], s[2], 17, 0, 'America/New_York')]);
+    out.push([zoned(f[0], f[1], f[2], 17, 0, 'America/New_York'), zoned(s[0], s[1], s[2], 18, 0, 'America/New_York')]);   // your brokers reopen an hour after 5pm New York (10am Melbourne)
   }
   return out;
 }
@@ -3488,7 +3488,7 @@ function nextTradingDay(now) {
   var t = Math.ceil((now + 60000) / 300000) * 300000;
   for (var i = 0; i < 2016; i++, t += 300000) {
     var p = NY_FMT.format(new Date(t)), wd = p.slice(0, 3), hm = p.slice(-5);
-    if (hm === '17:00' && ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'].indexOf(wd) >= 0) return t;
+    if (hm === '18:00' && ['Sun', 'Mon', 'Tue', 'Wed', 'Thu'].indexOf(wd) >= 0) return t;
   }
   return null;
 }
